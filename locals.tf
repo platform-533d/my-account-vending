@@ -12,7 +12,8 @@ data "aws_organizations_organizational_units" "root" {
 locals {
   ou_ids = { for ou in data.aws_organizations_organizational_units.root.children : ou.name => ou.id }
 
-  # Control Tower enrolment needs this role in the new account; Organizations creates
-  # it with AdministratorAccess, trusted by the management account.
-  enrolment_role_name = "AWSControlTowerExecution"
+  # Control Tower creates AWSControlTowerExecution itself when it enrols the account,
+  # so Organizations must not create a role with that name (the enrolment stack then
+  # fails with "already exists"). Organizations' default role is used instead.
+  organizations_role_name = "OrganizationAccountAccessRole"
 }
