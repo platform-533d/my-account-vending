@@ -28,14 +28,32 @@ AWS_PROFILE=my-adm-mgmt terraform plan
 - Never set `role_name` to `AWSControlTowerExecution`: Control Tower creates that role itself
   during enrolment, and a pre-existing one makes the enrolment stack fail.
 
-## After creating an account
+## Onboarding a new account
 
-Auto-enrolment did not react to account creation (2026-11-01), so enrol explicitly, one step at a time:
+Account Factory is not available here and creating an account in a registered OU does not
+enrol it, so enrolment means resetting an OU's baseline. A reset re-runs every account in
+that OU and re-creates their Control Tower email users, so new accounts are enrolled in the
+empty `Onboarding` OU and then moved. Moving an enrolled account between registered OUs only
+re-parents its Control Tower baseline (no StackSet deployments, no email users; tested
+2026-12-01), so accounts already in the destination OU are never touched.
 
-1. Re-register the OU so Control Tower enrols the new account, and wait for `SUCCEEDED`:
-   `aws controltower reset-enabled-baseline --enabled-baseline-identifier <OU enabled baseline ARN>`
+One step at a time, verifying each before the next:
+
+1. Create the account with `parent_id = local.ou_ids["Onboarding"]`; `Onboarding` must be empty.
+2. Reset the Onboarding OU's baseline and wait for `SUCCEEDED`:
+   `aws controltower reset-enabled-baseline --enabled-baseline-identifier <Onboarding OU enabled baseline ARN>`
    (`aws controltower list-enabled-baselines` lists it).
-2. Apply `my-org-governance`: assigns `AWSAdministratorAccess` (AWSControlTowerAdmins) and
+3. Apply `my-org-governance`: assigns `AWSAdministratorAccess` (AWSControlTowerAdmins) and
    `ReadOnlyInvestigation` to the account.
-3. Delete the Identity Center user Control Tower creates from the account email, and its
+4. Delete the Identity Center user Control Tower creates from the account email, and its
    direct `AWSAdministratorAccess` assignment; `MY-533d-Admin` is the only admin.
+5. Change `parent_id` to the destination OU and apply. Check
+   `aws controltower list-enabled-baselines --include-children` shows the account's
+   `parentIdentifier` as the destination OU's baseline, `SUCCEEDED` and `IN_SYNC`.
+
+Never move an account to the organization root: Control Tower starts un-enrolling it.
+
+Any other reset of an OU's baseline re-creates the email users of every account in it, so
+repeat step 4 for each of them. Resets also mark other accounts' Control Tower StackSet
+instances `OUTDATED` in CloudFormation; resetting those OUs only moves the flag, so leave it
+while `list-enabled-baselines --include-children` reports `SUCCEEDED`.
